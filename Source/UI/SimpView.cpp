@@ -56,6 +56,7 @@ SimpInfo simpInfoFor (BlockType type)
         case BlockType::HallReverb:      return { "Suena como si tocaras en una sala grande.", "mix", "Cantidad" };
         case BlockType::ShimmerReverb:   return { "Una reverb que brilla y sube hacia los agudos.", "mix", "Cantidad" };
         case BlockType::CloudReverb:     return { "Convierte lo que toc\xc3\xa1" "s en una nube larga.", "mix", "Cantidad" };
+        case BlockType::Unknown:         return { "Un bloque de una versi\xc3\xb3" "n m\xc3\xa1" "s nueva de KumAmp. No suena hasta que actualices.", nullptr, nullptr };
         case BlockType::Volume:          return { "Sube o baja el volumen en este punto.", "level", "Volumen" };
         default: break;
     }

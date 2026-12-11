@@ -51,7 +51,7 @@ KumAmpLookAndFeel::~KumAmpLookAndFeel()
 juce::Typeface::Ptr KumAmpLookAndFeel::getTypefaceForFont (const juce::Font& font)
 {
     if (font.getTypefaceName() == juce::Font::getDefaultSansSerifFontName())
-        return font.isBold() ? typefaces->semiBold : typefaces->regular;
+        return font.isBold() ? theme::typefaces().semiBold : theme::typefaces().regular;
     return LookAndFeel_V4::getTypefaceForFont (font);
 }
 

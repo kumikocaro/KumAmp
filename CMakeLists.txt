@@ -18,7 +18,7 @@ endif()
 # Windows: runtime de MSVC estatico -> el usuario no necesita instalar el VC++ Redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(KumAmp VERSION 0.1.9 LANGUAGES C CXX)
+project(KumAmp VERSION 0.1.10 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -169,6 +169,7 @@ set(KUMAMP_JUCE_SOURCES
     Source/Presets/PresetManager.cpp
     Source/Presets/FactoryPresets.cpp
     Source/Field/FieldSession.cpp
+    Source/Rig/RigChain.cpp
     Source/Tone3000/Tone3000.cpp
     Source/UI/TunerView.cpp)
 
@@ -183,6 +184,7 @@ set(KUMAMP_UI_SOURCES
     Source/UI/SettingsView.cpp
     Source/UI/FieldView.cpp
     Source/UI/SimpView.cpp
+    Source/UI/RigView.cpp
     Source/UI/AboutView.cpp
     Source/UI/PresetBrowser.cpp
     Source/UI/Tone3000Picker.cpp)

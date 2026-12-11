@@ -6,6 +6,7 @@
 #include "UI/AboutView.h"
 #include "UI/FieldView.h"
 #include "UI/SimpView.h"
+#include "UI/RigView.h"
 #include "UI/GridView.h"
 #include "UI/KumAmpLookAndFeel.h"
 #include "UI/PresetBrowser.h"
@@ -52,6 +53,9 @@ public:
     /** The SIMP view: the grid's blocks and values, explained, in the same place. */
     void showSimp (bool shouldShow);
     kumamp::SimpView& getSimpView() noexcept { return simpView; }
+    /** The RIG view: one complete rig in pages (pre, three amp channels, cab, post). */
+    void showRig (bool shouldShow);
+    kumamp::RigView& getRigView() noexcept { return rigView; }
     void showAbout (bool shouldShow);
 
     static constexpr int kDefaultWidth = 1500, kDefaultHeight = 880;   // logical size at 100 %
@@ -81,6 +85,7 @@ private:
     static void saveScale (float scale);
     static float fittingScale (float wanted);
     void showTuner (bool shouldShow);
+    void updateViewButtons();
     void showEqOverlay (std::shared_ptr<kumamp::ParamStore> eqStore);
     void showSampleOverlay (std::shared_ptr<kumamp::ParamStore> samplerStore);
     void showTab (int tab);
@@ -118,6 +123,7 @@ private:
     kumamp::PresetBrowser presetBrowser;
     kumamp::FieldView fieldView;
     kumamp::SimpView simpView;
+    kumamp::RigView rigView;
     kumamp::AboutView aboutView;
     kumamp::Tone3000Picker tone3000Picker;
     std::weak_ptr<kumamp::ParamStore> tone3000Target;   // amp block the picked model goes to

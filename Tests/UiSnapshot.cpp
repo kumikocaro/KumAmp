@@ -602,6 +602,27 @@ int main()
         pump (5);
         allOk = save ("editor_simp_icons.png") && allOk;
         kumEditor->showSimp (false);
+
+        // RIG: first on the default chain (one amp), then built, page by page.
+        auto& rigView = kumEditor->getRigView();
+        kumEditor->showRig (true);
+        pump (5);
+        allOk = save ("editor_rig_single.png") && allOk;
+        rigView.buildRig();
+        pump (10);
+        const char* pages[] { "editor_rig_pre.png", "editor_rig_amp.png", "editor_rig_cab.png", "editor_rig_post.png" };
+        for (int page = 0; page < kumamp::RigView::NumPages; ++page)
+        {
+            rigView.setPage (page);
+            pump (5);
+            allOk = save (pages[page]) && allOk;
+        }
+        rigView.setPage (kumamp::RigView::Amp);
+        rigView.selectChannel (2);
+        pump (5);
+        allOk = save ("editor_rig_lead.png") && allOk;
+        engine.undo();
+        kumEditor->showRig (false);
         kumEditor->showAbout (true);
         pump (5);
         allOk = save ("editor_about.png") && allOk;

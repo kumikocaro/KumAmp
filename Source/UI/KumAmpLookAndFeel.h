@@ -31,6 +31,5 @@ public:
     void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;
 
 private:
-    juce::SharedResourcePointer<theme::Typefaces> typefaces;
 };
 } // namespace kumamp

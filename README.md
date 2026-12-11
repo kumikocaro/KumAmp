@@ -123,6 +123,19 @@ El botón **SIMP** de la cabecera muestra la misma cadena de la forma más simpl
 
 Arriba hay seis íconos con presets listos: Clean, High Gain, Crunch, Synth, Blues y Sitar. Se guardan en `Documents/KumAmp/Presets/Simp`. Clean, High Gain, Crunch y Blues usan modelos NAM que hay que tener en `Documents/KumAmp` (no se pueden incluir en el plugin); si falta el modelo, KumAmp avisa cuál buscar en TONE3000. Synth y Sitar no necesitan ninguno.
 
+### Modo Rig
+
+El botón **RIG** de la cabecera muestra un equipo completo en cuatro páginas fijas, en vez de la grilla libre:
+
+- **Pre:** gate, wah, compresor y overdrive.
+- **Amp:** tres canales (Limpio, Crunch y Lead). Cada uno tiene su propio modelo NAM, cargado desde un archivo o desde TONE3000, y sus perillas Gain, Bass, Mid, Treble, Presence y Master.
+- **Cab:** gabinete de fábrica, mic A y mic B para mezclar, low cut y high cut. Tocando el centro o el borde del parlante se mueve el mic A. También se puede cargar una IR propia.
+- **Post:** EQ gráfico de 10 bandas, Repeat Percussion, delay y reverb.
+
+Abajo, una tira muestra la cadena entera: un clic en un bloque va a su página y su punto lo prende o lo apaga. Arriba están las escenas A-D y el afinador.
+
+Trabaja sobre los bloques del Grid, como Simp. **Armar rig** reemplaza la cadena por la del rig: el amp y el gabinete que tenías pasan al canal Limpio y al gabinete. Se puede deshacer. Los tres canales son tres amps en paralelo, pero solo procesa el elegido, así que el CPU no se triplica. Al cambiar de canal hay un fundido corto, sin clicks. Las escenas A-D quedan como Limpio, Crunch, Lead y Lead + espacio, así que los pedales MIDI de escena también cambian de canal.
+
 ### Vista Campo
 
 El botón **Vista Campo** de la cabecera abre un instrumento aparte para descubrir sonidos: tiene los mismos elementos que tu cadena, pero con valores propios. Mientras estás ahí suena el Campo y el Grid no se toca; al volver, el Grid suena exactamente como estaba. La entrada, el gate, el pitch y la salida generales siguen siendo los mismos.
@@ -309,7 +322,7 @@ Modelo del circuito TS808 / TS9. Va antes del amp y arranca apagado.
 
 Cada IR sale de una respuesta en magnitud con varias capas: resonancia del parlante, carga del gabinete (cerrado, o abierto con cancelación de la onda trasera), modos de la caja, rolloff y break-up del cono, y la voz del micrófono. Esa respuesta se convierte en un impulso de fase mínima con el cepstrum real, y se le suman las reflexiones tempranas del gabinete. El 4x12 moderno está calibrado contra IRs medidas de un 4x12 cerrado con parlantes británicos de 30 W: la diferencia es de ±2 dB entre 40 Hz y 8 kHz, en bandas de 1/6 de octava. En los presets se guardan como `kumamp:cab/<gabinete>/<micro>`, sin archivos, así que funcionan en cualquier máquina.
 
-Las rutas de los modelos y las IR se guardan en el estado del plugin y se recargan al abrir el proyecto.
+Las rutas de los modelos y las IR se guardan en el estado del plugin y se recargan al abrir el proyecto. Si el proyecto viene de otra máquina y el archivo no está en esa ruta, KumAmp lo busca por nombre dentro de `Documents/KumAmp` y avisa los que no encuentra. Un bloque de una versión más nueva de KumAmp no borra la cadena: queda mudo en su lugar y se guarda tal como vino.
 
 ### Afinador
 

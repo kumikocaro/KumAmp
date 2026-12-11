@@ -16,6 +16,8 @@
 #include "Field/FieldSession.h"
 #include "DSP/Pitch/SitarBlock.h"
 #include "UI/SimpView.h"
+#include "UI/RigView.h"
+#include "Rig/RigChain.h"
 #include "Tone3000/Tone3000.h"
 #include "DSP/Time/DelayBlocks.h"
 #include "Tuner/Tuner.h"
@@ -1479,6 +1481,94 @@ void testSimpView()
     CHECK (view.getNumCards() == blocks + 1);
 }
 
+void testStateFromAnotherMachine()
+{
+    std::puts ("state from another machine: models found by name, newer blocks kept and silent");
+    const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("kumamp_other_machine");
+    root.deleteRecursively();
+    const auto model = root.getChildFile ("TONE3000").getChildFile ("Some Amp - someone").getChildFile ("my amp.nam");
+    CHECK (model.getParentDirectory().createDirectory());
+    CHECK (kExamples.getChildFile ("lstm.nam").copyFileTo (model));
+
+    GridEngine source;
+    source.prepare (48000.0, kBlock);
+    source.loadDefaultPreset();
+    auto state = source.saveState();
+
+    // The amp's model as the other machine saved it, a model nobody has, and a block from the future.
+    auto stores = state.getChildWithName ("Stores");
+    juce::ValueTree amp, delay;
+    for (auto s : stores)
+    {
+        if (s.getProperty ("type").toString() == "nam_amp")     amp = s;
+        if (s.getProperty ("type").toString() == "digital_delay") delay = s;
+    }
+    CHECK (amp.isValid() && delay.isValid());
+    amp.setProperty ("file_0", "C:\\Users\\otro\\Documents\\KumAmp\\TONE3000\\my amp.nam", nullptr);
+    delay.setProperty ("type", "quantum_delay", nullptr);
+    delay.setProperty ("p_entanglement", 0.42f, nullptr);
+    const int delayId = delay.getProperty ("id");
+    const int nodesBefore = (int) source.getModel().getNodes().size();
+
+    GridEngine engine;
+    engine.setFileSearchRoot (root);
+    engine.prepare (48000.0, kBlock);
+    engine.loadState (state);
+
+    // The chain is still the project's, not the default preset with a lost block.
+    CHECK ((int) engine.getModel().getNodes().size() == nodesBefore);
+    CHECK (engine.getStore ((StoreId) delayId) != nullptr && engine.getStore ((StoreId) delayId)->getType() == BlockType::Unknown);
+
+    std::shared_ptr<ParamStore> ampStore;
+    for (const auto& node : engine.getModel().getNodes())
+        if (auto s = engine.getStore (node.store); s != nullptr && s->getType() == BlockType::NamAmp)
+            ampStore = s;
+    CHECK (ampStore != nullptr);
+    if (auto* block = dynamic_cast<DSPBlock*> (ampStore.get()))
+        CHECK (juce::File (juce::String (block->getFilePath (0))) == model);
+
+    GridEngine::LoadReport report;
+    CHECK (engine.takeLoadReport (report));
+    CHECK (report.unknownBlocks == 1 && report.missingFiles.isEmpty());
+    CHECK (! engine.takeLoadReport (report));   // told once
+
+    // It plays, and the unknown block lets the sound through.
+    juce::AudioBuffer<float> buffer (2, kBlock);
+    float peak = 0.0f;
+    for (int b = 0; b < 50; ++b)
+    {
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < kBlock; ++i)
+                buffer.setSample (c, i, 0.2f * std::sin ((float) (b * kBlock + i) * 0.05f));
+        engine.process (buffer.getArrayOfReadPointers(), 2, buffer.getArrayOfWritePointers(), 2, kBlock);
+        peak = std::max (peak, buffer.getMagnitude (0, kBlock));
+    }
+    CHECK (std::isfinite (peak) && peak > 0.01f);
+
+    // Saved again, the newer block comes back exactly as it was.
+    const auto resaved = engine.saveState();
+    bool kept = false;
+    for (const auto& s : resaved.getChildWithName ("Stores"))
+        if ((int) s.getProperty ("id") == delayId)
+            kept = s.getProperty ("type").toString() == "quantum_delay" && juce::approximatelyEqual ((float) s.getProperty ("p_entanglement"), 0.42f);
+    CHECK (kept);
+
+    // A model that is nowhere is reported and keeps its path, for when it gets copied over.
+    amp.setProperty ("file_0", "/Users/otro/Documents/KumAmp/nadie lo tiene.nam", nullptr);
+    engine.loadState (state);
+    CHECK (engine.takeLoadReport (report));
+    CHECK (report.missingFiles.size() == 1 && report.missingFiles[0] == "nadie lo tiene.nam");
+    for (const auto& node : engine.getModel().getNodes())
+        if (auto s = engine.getStore (node.store); s != nullptr && s->getType() == BlockType::NamAmp)
+            if (auto* block = dynamic_cast<DSPBlock*> (s.get()))
+                CHECK (juce::String (block->getFilePath (0)) == "/Users/otro/Documents/KumAmp/nadie lo tiene.nam");
+
+    // A project from this machine has nothing to report.
+    engine.loadState (source.saveState());
+    CHECK (! engine.takeLoadReport (report));
+    root.deleteRecursively();
+}
+
 void testFactoryPresets()
 {
     std::puts ("factory presets: written once, every one loads, models named but not shipped");
@@ -1737,6 +1827,121 @@ void testTone3000Network()
     CHECK (body.toString().contains ("\"Host\"") && ! body.toString().contains ("secret-token"));
 }
 
+void testRig()
+{
+    std::puts ("rig: fixed chain on the grid, three amp channels in parallel, click-free switching");
+
+    PresetTestProcessor processor;
+    GridEngine engine;
+    engine.prepare (48000.0, kBlock);
+    engine.loadDefaultPreset();
+
+    // Any grid: one amp, no channels, each slot the first block of its kind.
+    auto before = rig::find (engine);
+    CHECK (! before.hasChannels() && before.getNumChannels() == 1);
+    CHECK (before.wah != nullptr && before.drive != nullptr && before.cab != nullptr && before.delay != nullptr && before.reverb != nullptr);
+    CHECK (before.comp == nullptr && before.eq == nullptr && before.repeat == nullptr);
+    before.amps[0]->setParam (before.amps[0]->findParam ("input"), 7.0f);
+    const auto cabPath = dynamic_cast<DSPBlock*> (before.cab.get())->getFilePath (0);
+    const int nodesBefore = (int) engine.getModel().getNodes().size();
+
+    RigView view (engine, processor.parameters);
+    view.setBounds (0, 0, 1500, 796);
+    int scene = -1;
+    view.onSceneSelected = [&scene] (int s) { scene = s; };
+    CHECK (view.buildRig());
+    CHECK (scene == 0);
+
+    const auto& r = view.getRig();
+    CHECK (r.hasChannels() && r.getNumChannels() == rig::kNumChannels);
+    CHECK (r.wah && r.comp && r.drive && r.cab && r.eq && r.repeat && r.delay && r.reverb);
+    CHECK (juce::String (r.amps[1]->getName()) == "Crunch");
+    // The grid's amp and cab carried over.
+    CHECK_NEAR (r.amps[0]->getParam (r.amps[0]->findParam ("input")), 7.0, 0.001);
+    CHECK (dynamic_cast<DSPBlock*> (r.cab.get())->getFilePath (0) == cabPath);
+    CHECK (view.getActiveChannel() == 0 && ! r.amps[0]->isBypassed() && r.amps[1]->isBypassed() && r.amps[2]->isBypassed());
+
+    // Lead gets a real model; the others stay transparent, so the channels sound different.
+    auto* lead = dynamic_cast<NamAmpBlock*> (r.amps[2].get());
+    CHECK (lead != nullptr && lead->loadFile (0, kExamples.getChildFile ("lstm.nam").getFullPathName().toStdString()));
+    r.cab->setBypassed (true);
+    r.reverb->setBypassed (true);
+
+    std::vector<float> out;
+    juce::AudioBuffer<float> buffer (2, kBlock);
+    int sample = 0;
+    const auto run = [&] (int blocks)
+    {
+        for (int b = 0; b < blocks; ++b)
+        {
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < kBlock; ++i)
+                    buffer.setSample (c, i, 0.25f * std::sin ((float) (sample + i) * 2.0f * juce::MathConstants<float>::pi * 220.0f / 48000.0f));
+            sample += kBlock;
+            engine.process (buffer.getArrayOfReadPointers(), 2, buffer.getArrayOfWritePointers(), 2, kBlock);
+            engine.runMessageThreadTasks();
+            for (int i = 0; i < kBlock; ++i)
+                out.push_back (buffer.getSample (0, i));
+        }
+    };
+    run (60);
+    juce::Thread::sleep (1500);   // the model loads in the background
+    const auto rms = [&out] (size_t from, size_t to)
+    {
+        double sum = 0.0;
+        for (size_t i = from; i < to; ++i) sum += (double) out[i] * out[i];
+        return std::sqrt (sum / (double) std::max<size_t> (1, to - from));
+    };
+    const double clean = rms (out.size() - 4800, out.size());
+
+    const size_t switchAt = out.size();
+    view.selectChannel (2);
+    CHECK (view.getActiveChannel() == 2 && ! r.amps[2]->isBypassed() && r.amps[0]->isBypassed());
+    run (120);
+    CHECK (lead->hasModel());
+    const double driven = rms (out.size() - 4800, out.size());
+    std::printf ("  channel A %.3f rms, channel C %.3f rms\n", clean, driven);
+    CHECK (std::abs (20.0 * std::log10 (driven / clean)) > 1.0);
+
+    // No click: around the switch, no step bigger than the louder channel's own steepest one, plus a margin.
+    float steepest = 0.0f, around = 0.0f;
+    for (size_t i = out.size() - 9600; i < out.size(); ++i)
+        steepest = std::max (steepest, std::abs (out[i] - out[i - 1]));
+    for (size_t i = switchAt - 512; i < switchAt + 4800; ++i)
+        around = std::max (around, std::abs (out[i] - out[i - 1]));
+    std::printf ("  steepest step: %.4f steady, %.4f around the switch\n", steepest, around);
+    CHECK (std::isfinite (around) && around < std::max (steepest, 0.0118f) * 1.5f);
+
+    // Scenes: A-D are the channels, so a footswitch changes channel.
+    CHECK (engine.getSceneName (1) == "Crunch" && engine.getSceneName (3) == "Lead + espacio");
+    engine.setRequestedScene (1);
+    run (2);
+    CHECK (rig::activeChannel (r) == 1 && ! r.amps[1]->isBypassed() && r.amps[2]->isBypassed());
+    view.refresh();
+    CHECK (view.getActiveChannel() == 1);
+    engine.setRequestedScene (2);
+    run (2);
+    CHECK (rig::activeChannel (r) == 2 && ! r.delay->isBypassed());
+
+    // Saved and opened again: still a rig, on the same channel.
+    GridEngine other;
+    other.prepare (48000.0, kBlock);
+    other.loadState (engine.saveState());
+    const auto reopened = rig::find (other);
+    CHECK (reopened.hasChannels() && rig::activeChannel (reopened) == 2);
+    CHECK (juce::String (dynamic_cast<DSPBlock*> (reopened.amps[2].get())->getFilePath (0)).endsWith ("lstm.nam"));
+
+    // The pages build with the grid's blocks, and the rig is one undo away from the old chain.
+    for (int page = 0; page < RigView::NumPages; ++page)
+    {
+        view.setPage (page);
+        CHECK (view.getPage() == page);
+    }
+    CHECK (engine.canUndo() && engine.undo());
+    view.refresh();
+    CHECK ((int) engine.getModel().getNodes().size() == nodesBefore && ! view.getRig().hasChannels());
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;   // JUCE singletons / threads
@@ -1759,8 +1964,10 @@ int main()
     testSampler();
     testPresets();
     testFactoryPresets();
+    testStateFromAnotherMachine();
     testFieldSession();
     testSimpView();
+    testRig();
     testTone3000Helpers();
     testTone3000Network();
 

@@ -29,12 +29,18 @@ inline juce::Colour textOn (juce::Colour fill)
     return background.overlaidWith (fill).getPerceivedBrightness() > 0.42f ? ink : bone;
 }
 
-/** Interface typefaces, embedded so Mac and Windows look the same. Keep one alive while the UI exists. */
+/** Interface typefaces, embedded so Mac and Windows look the same. */
 struct Typefaces
 {
     Typefaces();
     juce::Typeface::Ptr regular, semiBold, black, mono, monoMedium;
 };
+
+/** The one instance, loaded once and never freed while the plugin is loaded: macOS draws
+    text later, on its own render thread, from the font data. Releasing the typefaces when
+    the editor closes (as a SharedResourcePointer does) lets that thread read freed memory
+    and crashes the host (seen in REAPER). */
+const Typefaces& typefaces();
 
 /** Headlines: Jost Black. */
 juce::FontOptions display (float height);

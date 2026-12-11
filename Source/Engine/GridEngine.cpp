@@ -37,6 +37,18 @@ namespace
     const juce::Identifier kMacroTag   { "Macro" };
 
     juce::Identifier paramKey (const ParamInfo& info) { return juce::Identifier (juce::String ("p_") + info.id); }
+
+    /** A block from a newer KumAmp: it lets the sound through untouched. */
+    class UnknownBlock final : public DSPBlock
+    {
+    public:
+        explicit UnknownBlock (StoreId id) : DSPBlock (id, BlockType::Unknown, nullptr, 0) {}
+
+    protected:
+        void prepareBlock (double, int) override {}
+        void resetBlock() noexcept override {}
+        void processBlock (float*, float*, int) noexcept override {}
+    };
 } // namespace
 
 GridEngine::GridEngine()
@@ -453,6 +465,15 @@ bool GridEngine::replaceBlock (NodeId node, BlockType type, juce::String* error)
     return true;
 }
 
+bool GridEngine::commitModelUndoable (GridModel newModel, juce::String* error)
+{
+    auto before = snapshot();
+    if (! commitModel (std::move (newModel), error))
+        return false;
+    pushUndo (std::move (before));
+    return true;
+}
+
 GridEngine::UndoEntry GridEngine::snapshot() const
 {
     UndoEntry entry { model, {} };
@@ -608,6 +629,7 @@ void GridEngine::updateCabLinks()
 void GridEngine::loadDefaultPreset()
 {
     stores.clear();
+    foreignStores.clear();
     nextStoreId = 1;
     editedScenes = {};
     undoStack.clear();
@@ -699,6 +721,12 @@ juce::ValueTree GridEngine::saveState() const
     juce::ValueTree storesTree (kStoresTag);
     for (const auto& [id, store] : stores)
     {
+        if (const auto foreign = foreignStores.find (id); foreign != foreignStores.end() && store->getType() == BlockType::Unknown)
+        {
+            storesTree.appendChild (foreign->second.createCopy(), nullptr);
+            continue;
+        }
+
         juce::ValueTree s (kStoreTag);
         s.setProperty ("id", (int) id, nullptr);
         s.setProperty ("type", getBlockTypeInfo (store->getType()).id, nullptr);
@@ -781,19 +809,39 @@ void GridEngine::loadState (const juce::ValueTree& state)
         return;
 
     stores.clear();
+    foreignStores.clear();
     nextStoreId = 1;
     editedScenes = {};
     undoStack.clear();
     redoStack.clear();
     sceneNames = {};
+    loadReport = {};
+    std::map<juce::String, juce::File> fileIndex;
+    bool indexed = false;
 
     for (const auto& s : state.getChildWithName (kStoresTag))
     {
         const auto id = (StoreId) (int) s.getProperty ("id");
-        const auto type = blockTypeFromId (s.getProperty ("type").toString().toStdString());
-        auto store = kumamp::createStore (type, id);
-        if (id == kInvalidStore || store == nullptr)
+        if (id == kInvalidStore)
             continue;
+        const auto type = blockTypeFromId (s.getProperty ("type").toString().toStdString());
+        auto store = type == BlockType::Unknown ? nullptr : kumamp::createStore (type, id);
+
+        // A block from a newer version: kept in its place, silent, and saved back as it came,
+        // instead of losing the whole chain to the default preset.
+        if (store == nullptr)
+        {
+            store = std::make_shared<UnknownBlock> (id);
+            store->setName (s.getProperty ("name").toString().toStdString());
+            store->setBypassed ((bool) s.getProperty ("bypass"));
+            if (prepared)
+                static_cast<DSPBlock*> (store.get())->prepare (sampleRate, maxBlock);
+            foreignStores[id] = s.createCopy();
+            ++loadReport.unknownBlocks;
+            stores[id] = store;
+            nextStoreId = std::max (nextStoreId, id + 1);
+            continue;
+        }
 
         store->setName (s.getProperty ("name").toString().toStdString());
         store->setBypassed ((bool) s.getProperty ("bypass"));
@@ -807,7 +855,7 @@ void GridEngine::loadState (const juce::ValueTree& state)
             block->setDetectionSource (&detectionGain);
             for (int f = 0; f < block->getNumFileSlots(); ++f)
                 if (const auto key = "file_" + juce::String (f); s.hasProperty (key))
-                    block->loadFile (f, s.getProperty (key).toString().toStdString());
+                    block->loadFile (f, locateFile (s.getProperty (key).toString(), fileIndex, indexed).toStdString());
 
             if (prepared)
                 block->prepare (sampleRate, maxBlock);   // starts the async loads
@@ -867,11 +915,51 @@ void GridEngine::loadState (const juce::ValueTree& state)
     }
 
     publishSceneBank();
+    loadReportPending = ! loadReport.isEmpty();
 
     for (const auto& mt : state.getChildWithName (kMacrosTag))
         assignMacro (mt.getProperty ("index", -1), (StoreId) (int) mt.getProperty ("store"),
                      mt.getProperty ("param", -1), mt.getProperty ("min", 0.0f), mt.getProperty ("max", 1.0f));
 
     // The active scene itself is a host parameter (restored by the processor).
+}
+//==============================================================================
+juce::File GridEngine::getDefaultFileSearchRoot()
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("KumAmp");
+}
+
+juce::String GridEngine::locateFile (const juce::String& savedPath, std::map<juce::String, juce::File>& index, bool& indexed)
+{
+    // Factory cabinets ("kumamp:cab/...") and files still where they were need nothing.
+    if (savedPath.isEmpty() || savedPath.startsWith ("kumamp:")
+        || (juce::File::isAbsolutePath (savedPath) && juce::File (savedPath).existsAsFile()))
+        return savedPath;
+
+    // Saved on another machine: same name, anywhere under the KumAmp folder. Paths from
+    // Windows use backslashes, so both separators count.
+    const auto name = savedPath.replaceCharacter ('\\', '/').fromLastOccurrenceOf ("/", false, false);
+    if (! indexed)
+    {
+        indexed = true;
+        if (fileSearchRoot.isDirectory())
+            for (const auto& entry : juce::RangedDirectoryIterator (fileSearchRoot, true, "*", juce::File::findFiles))
+                index.emplace (entry.getFile().getFileName(), entry.getFile());
+    }
+    if (const auto found = index.find (name); found != index.end())
+        return found->second.getFullPathName();
+
+    // Kept as saved, so the project still points at it once the file is copied over.
+    loadReport.missingFiles.addIfNotAlreadyThere (name);
+    return savedPath;
+}
+
+bool GridEngine::takeLoadReport (LoadReport& report)
+{
+    if (! loadReportPending)
+        return false;
+    loadReportPending = false;
+    report = loadReport;
+    return true;
 }
 } // namespace kumamp

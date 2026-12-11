@@ -52,8 +52,10 @@ HeaderBar::HeaderBar()
     fieldButton.onClick = [this] { if (onFieldClicked) onFieldClicked(); };
     simpButton.setTooltip (juce::String (juce::CharPointer_UTF8 ("La misma cadena de la forma m\xc3\xa1s simple, explicando qu\xc3\xa9 hace cada cosa")));
     simpButton.onClick = [this] { if (onSimpClicked) onSimpClicked(); };
+    rigButton.setTooltip (juce::String (juce::CharPointer_UTF8 ("Un rig completo en p\xc3\xa1ginas: pre, tres canales de amp, gabinete y post")));
+    rigButton.onClick = [this] { if (onRigClicked) onRigClicked(); };
     aboutButton.onClick = [this] { if (onAboutClicked) onAboutClicked(); };
-    for (auto* button : { &fieldButton, &simpButton })
+    for (auto* button : { &rigButton, &fieldButton, &simpButton })
     {
         button->setColour (juce::TextButton::buttonColourId, theme::panel);
         addAndMakeVisible (*button);
@@ -61,8 +63,9 @@ HeaderBar::HeaderBar()
     addAndMakeVisible (aboutButton);
 }
 
-void HeaderBar::setViewButtons (bool fieldOpen, bool simpOpen)
+void HeaderBar::setViewButtons (bool fieldOpen, bool simpOpen, bool rigOpen)
 {
+    rigButton.setToggleState (rigOpen, juce::dontSendNotification);
     fieldButton.setToggleState (fieldOpen, juce::dontSendNotification);
     simpButton.setToggleState (simpOpen, juce::dontSendNotification);
 }
@@ -130,14 +133,15 @@ void HeaderBar::resized()
 {
     auto area = getLocalBounds();
     const int tabsWidth = std::min (640, getWidth() - 900);
-    tabArea = juce::Rectangle<int> (tabsWidth, 48).withCentre ({ getWidth() / 2 + 40, getHeight() / 2 });
+    tabArea = juce::Rectangle<int> (tabsWidth, 48).withCentre ({ getWidth() / 2 + 90, getHeight() / 2 });
     auto t = tabArea.reduced (4);
     const int w = t.getWidth() / 5;
     for (auto& tab : tabs)
         tab->setBounds (t.removeFromLeft (w));
     statsArea = area.removeFromRight (420).reduced (20, 10);
-    fieldButton.setBounds (tabArea.getX() - 184, getHeight() / 2 - 19, 86, 38);
-    simpButton.setBounds (tabArea.getX() - 92, getHeight() / 2 - 19, 76, 38);
+    rigButton.setBounds (tabArea.getX() - 220, getHeight() / 2 - 19, 54, 38);
+    fieldButton.setBounds (tabArea.getX() - 162, getHeight() / 2 - 19, 78, 38);
+    simpButton.setBounds (tabArea.getX() - 80, getHeight() / 2 - 19, 68, 38);
     aboutButton.setBounds (tabArea.getRight() + 4, getHeight() / 2 - 17, 34, 34);
 }
 

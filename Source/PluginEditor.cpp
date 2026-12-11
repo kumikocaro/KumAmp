@@ -25,7 +25,8 @@ KumAmpAudioProcessorEditor::KumAmpAudioProcessorEditor (KumAmpAudioProcessor& p)
       settings (p.getParameters()),
       presetBrowser (p.getPresets()),
       fieldView (p.getField()),
-      simpView (p.getEngine(), p.getParameters())
+      simpView (p.getEngine(), p.getParameters()),
+      rigView (p.getEngine(), p.getParameters())
 {
     setLookAndFeel (&lookAndFeel.get());
     addAndMakeVisible (content);
@@ -34,6 +35,7 @@ KumAmpAudioProcessorEditor::KumAmpAudioProcessorEditor (KumAmpAudioProcessor& p)
     header.onTabChanged = [this] (int tab) { showTab (tab); };
     header.onFieldClicked = [this] { showField (! fieldView.isVisible()); };
     header.onSimpClicked = [this] { showSimp (! simpView.isVisible()); };
+    header.onRigClicked = [this] { showRig (! rigView.isVisible()); };
     header.onAboutClicked = [this] { showAbout (! aboutView.isVisible()); };
     content.addAndMakeVisible (header);
 
@@ -117,6 +119,13 @@ KumAmpAudioProcessorEditor::KumAmpAudioProcessorEditor (KumAmpAudioProcessor& p)
     simpView.onPresetChosen = [this] (int preset) { loadSimpPreset (preset); };
     simpView.presetNameSource = [this] { return kumProcessor.getPresets().getCurrentName(); };
     content.addChildComponent (simpView);
+    rigView.onSceneSelected = [this] (int scene) { kumProcessor.selectScene (scene); };
+    rigView.onMessage = [this] (const juce::String& message) { showToast (message); };
+    rigView.onBrowseTone3000 = [this] (std::shared_ptr<kumamp::ParamStore> ampStore, juce::Component& source)
+    {
+        browseTone3000 (std::move (ampStore), source);
+    };
+    content.addChildComponent (rigView);
     aboutView.onClose = [this] { showAbout (false); };
     content.addChildComponent (aboutView);
     tone3000Picker.onChosen = [this] (const kumamp::t3k::Tone& tone, const kumamp::t3k::Model& model) { downloadTone3000Model (tone, model); };
@@ -137,6 +146,8 @@ KumAmpAudioProcessorEditor::KumAmpAudioProcessorEditor (KumAmpAudioProcessor& p)
         showField (true);
     else if ((bool) kumProcessor.getParameters().state.getProperty ("simpViewOpen", false))
         showSimp (true);
+    else if ((bool) kumProcessor.getParameters().state.getProperty ("rigViewOpen", false))
+        showRig (true);
 
     setResizable (true, true);
     uiScale = fittingScale (loadSavedScale());
@@ -197,11 +208,11 @@ void KumAmpAudioProcessorEditor::showField (bool shouldShow)
     if (shouldShow)
     {
         showSimp (false);
+        showRig (false);
         aboutView.setVisible (false);
     }
     fieldView.setVisible (shouldShow);
-    header.setViewButtons (shouldShow, simpView.isVisible());
-    header.setActiveTab (shouldShow || simpView.isVisible() ? -1 : activeTab);
+    updateViewButtons();
     kumProcessor.getParameters().state.setProperty ("fieldViewOpen", shouldShow, nullptr);
     kumProcessor.setFieldActive (shouldShow);
     if (shouldShow)
@@ -217,17 +228,43 @@ void KumAmpAudioProcessorEditor::showSimp (bool shouldShow)
     {
         if (fieldView.isVisible())
             showField (false);
+        showRig (false);
         aboutView.setVisible (false);
     }
     simpView.setVisible (shouldShow);
-    header.setViewButtons (fieldView.isVisible(), shouldShow);
-    header.setActiveTab (shouldShow || fieldView.isVisible() ? -1 : activeTab);
+    updateViewButtons();
     kumProcessor.getParameters().state.setProperty ("simpViewOpen", shouldShow, nullptr);
     if (shouldShow)
     {
         simpView.toFront (false);
         toast.toFront (false);
     }
+}
+
+void KumAmpAudioProcessorEditor::showRig (bool shouldShow)
+{
+    if (shouldShow)
+    {
+        if (fieldView.isVisible())
+            showField (false);
+        showSimp (false);
+        aboutView.setVisible (false);
+    }
+    rigView.setVisible (shouldShow);
+    updateViewButtons();
+    kumProcessor.getParameters().state.setProperty ("rigViewOpen", shouldShow, nullptr);
+    if (shouldShow)
+    {
+        rigView.toFront (false);
+        toast.toFront (false);
+    }
+}
+
+void KumAmpAudioProcessorEditor::updateViewButtons()
+{
+    const bool anyView = fieldView.isVisible() || simpView.isVisible() || rigView.isVisible();
+    header.setViewButtons (fieldView.isVisible(), simpView.isVisible(), rigView.isVisible());
+    header.setActiveTab (anyView ? -1 : activeTab);
 }
 
 void KumAmpAudioProcessorEditor::showAbout (bool shouldShow)
@@ -245,6 +282,8 @@ void KumAmpAudioProcessorEditor::showTab (int tab)
         showField (false);
     if (simpView.isVisible())
         showSimp (false);
+    if (rigView.isVisible())
+        showRig (false);
     header.setActiveTab (tab);
     const char* titles[] = { "", "PRESETS", "SNAPSHOTS", "IRs", "SETTINGS" };
     placeholder.title = titles[juce::jlimit (0, 4, tab)];
@@ -433,6 +472,8 @@ void KumAmpAudioProcessorEditor::loadSimpPreset (int preset)
 {
     using namespace kumamp::factorypresets;
     loadPreset (writeSimpPreset (kumamp::PresetManager::getDefaultFolder(), preset));
+    kumamp::GridEngine::LoadReport report;
+    engine.takeLoadReport (report);   // said below, with where to get it
 
     // The models are the player's own files: say so if this one is not there.
     const auto model = getSimpModelFile (preset);
@@ -508,14 +549,30 @@ void KumAmpAudioProcessorEditor::timerCallback()
                      kumProcessor.isAudioRunning(), engine.getTempo());
 
     sidebar.setTunerReading (kumProcessor.getTuner().getLatest());
+    if (rigView.isVisible())
+        rigView.setTunerReading (kumProcessor.getTuner().getLatest());
     sidebar.pushInputLevel (kumProcessor.takeInputPeak (0), kumProcessor.takeInputPeak (1));
     panel.getOutputMeter().push (kumProcessor.takeOutputPeak (0), kumProcessor.takeOutputPeak (1));
 
     const int scene = engine.getActiveScene();
     sceneBar.setActiveScene (scene);
     sceneBar.setSceneName (engine.getSceneName (scene));
+    rigView.setActiveScene (scene, engine.getSceneName (scene));
     presetBar.setUndoState (engine.canUndo(), engine.canRedo());
     presetBar.refresh();
+
+    // A project or preset from another machine: say what could not come back.
+    if (kumamp::GridEngine::LoadReport report; engine.takeLoadReport (report))
+    {
+        juce::StringArray parts;
+        if (! report.missingFiles.isEmpty())
+            parts.add ((report.missingFiles.size() == 1 ? juce::String ("falta el modelo ") : "faltan " + juce::String (report.missingFiles.size()) + " modelos: ")
+                       + report.missingFiles[0] + (report.missingFiles.size() > 1 ? " y otros" : ""));
+        if (report.unknownBlocks > 0)
+            parts.add (juce::String (report.unknownBlocks) + juce::String (juce::CharPointer_UTF8 (report.unknownBlocks == 1 ? " bloque de una versi\xc3\xb3n m\xc3\xa1s nueva, mudo"
+                                                                                                                               : " bloques de una versi\xc3\xb3n m\xc3\xa1s nueva, mudos")));
+        showToast ("Error: " + parts.joinIntoString (" // "));
+    }
 
     if (engine.getModelVersion() != shownModelVersion)
     {
@@ -665,5 +722,6 @@ void KumAmpAudioProcessorEditor::layoutContent()
     toast.setBounds (centreCard.withSizeKeepingCentre (420, 40).withY (centreCard.getBottom() - 56));
     fieldView.setBounds (content.getLocalBounds().withTrimmedTop (header.getBottom()));
     simpView.setBounds (fieldView.getBounds());
+    rigView.setBounds (fieldView.getBounds());
     aboutView.setBounds (fieldView.getBounds());
 }

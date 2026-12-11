@@ -93,6 +93,8 @@ public:
 
     /** Auto-layouts, validates, compiles and publishes. On failure nothing changes. */
     bool commitModel (GridModel newModel, juce::String* error = nullptr);
+    /** Same, as one undoable edit (a whole new chain, e.g. the RIG view's). */
+    bool commitModelUndoable (GridModel newModel, juce::String* error = nullptr);
 
     /** Inserts a new block on the cable from -> to. parallel = true wraps it in
         a Split/Mix pair with a dry branch (A/B). Returns the new node or 0. */
@@ -143,6 +145,21 @@ public:
 
     void setDetectionGain (float gain) noexcept { detectionGain.store (gain, std::memory_order_relaxed); }
 
+    //== Opening a state from another machine (message thread) =================
+    /** What the last loadState() could not bring back. */
+    struct LoadReport
+    {
+        juce::StringArray missingFiles;   // file names of models / IRs not found anywhere
+        int unknownBlocks = 0;            // blocks from a newer KumAmp, kept silent
+        bool isEmpty() const noexcept { return missingFiles.isEmpty() && unknownBlocks == 0; }
+    };
+    /** The report of the last load, once: false if there is nothing new to tell. */
+    bool takeLoadReport (LoadReport& report);
+    /** Where a file that is not at its saved path is looked for by name. Default:
+        Documents/KumAmp (models, IRs, presets and TONE3000 downloads live there). */
+    void setFileSearchRoot (const juce::File& folder) { fileSearchRoot = folder; }
+    static juce::File getDefaultFileSearchRoot();
+
 private:
     struct UndoEntry
     {
@@ -152,6 +169,8 @@ private:
     UndoEntry snapshot() const;
     void pushUndo (UndoEntry entry);
     bool restore (UndoEntry entry);
+    /** The saved path if it is there, else a file of the same name under fileSearchRoot. */
+    juce::String locateFile (const juce::String& savedPath, std::map<juce::String, juce::File>& index, bool& indexed);
 
     void publishSceneBank();
     void pruneUnusedStores();
@@ -174,6 +193,12 @@ private:
     int maxBlock = 512;
     bool prepared = false;
     FusionBus* fusionBus = nullptr;
+
+    // Blocks this version does not know: their saved data, written back unchanged.
+    std::map<StoreId, juce::ValueTree> foreignStores;
+    juce::File fileSearchRoot = getDefaultFileSearchRoot();
+    LoadReport loadReport;
+    bool loadReportPending = false;
 
     // Shared -------------------------------------------------------------------
     RTObjectPublisher<RenderPlan> plans;

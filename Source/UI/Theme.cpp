@@ -17,16 +17,20 @@ Typefaces::Typefaces()
     monoMedium = load (IBMPlexMonoMedium_ttf, IBMPlexMonoMedium_ttfSize);
 }
 
+const Typefaces& typefaces()
+{
+    static const Typefaces* const instance = new Typefaces();
+    return *instance;
+}
+
 juce::FontOptions display (float height)
 {
-    const juce::SharedResourcePointer<Typefaces> typefaces;
-    return juce::FontOptions (typefaces->black).withHeight (height).withHorizontalScale (0.86f).withKerningFactor (-0.02f);
+    return juce::FontOptions (typefaces().black).withHeight (height).withHorizontalScale (0.86f).withKerningFactor (-0.02f);
 }
 
 juce::FontOptions mono (float height, bool medium)
 {
-    const juce::SharedResourcePointer<Typefaces> typefaces;
-    return juce::FontOptions (medium ? typefaces->monoMedium : typefaces->mono).withHeight (height);
+    return juce::FontOptions (medium ? typefaces().monoMedium : typefaces().mono).withHeight (height);
 }
 
 Icon iconFor (BlockType type) noexcept

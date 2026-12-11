@@ -18,10 +18,10 @@ public:
     HeaderBar();
 
     std::function<void (int)> onTabChanged;
-    std::function<void()> onFieldClicked, onSimpClicked, onAboutClicked;
+    std::function<void()> onFieldClicked, onSimpClicked, onRigClicked, onAboutClicked;
     void setActiveTab (int tab);
-    /** The buttons that go to the CAMPO and SIMP views and back. */
-    void setViewButtons (bool fieldOpen, bool simpOpen);
+    /** The buttons that go to the CAMPO, SIMP and RIG views and back. */
+    void setViewButtons (bool fieldOpen, bool simpOpen, bool rigOpen);
     void setStats (double cpuProportion, double sampleRate, int blockSize, bool running, double bpm);
 
     void paint (juce::Graphics&) override;
@@ -35,7 +35,7 @@ private:
     };
 
     std::array<std::unique_ptr<Tab>, 5> tabs;
-    juce::TextButton fieldButton { "Campo" }, simpButton { "Simp" };
+    juce::TextButton fieldButton { "Campo" }, simpButton { "Simp" }, rigButton { "Rig" };
     IconButton aboutButton { theme::Icon::Info, "Acerca de KumAmp" };
     juce::Rectangle<int> tabArea, statsArea;
     juce::String cpuText, rateText, blockText, bpmText;
